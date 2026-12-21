@@ -1,13 +1,13 @@
 # SAACD-Net: Scale-Adaptive Anomaly-aware Contrastive Defect Learning Network
 
-Code for the manuscript **"Multi-Class Defect Classification Using a Swin Transformer with Scale-Adaptive Attention and Contrastive Learning"** (under review).
+Code for the manuscript **"Multi-Class Defect Classification Using a Swin Transformer with Anomaly-Aware Attention and Contrastive Learning"** (under review).
 
 > The paper calls the model **SAACD-Net**. The repository and the code keep the earlier name SAAD-Net: the model class is `SAADNet` (an alias of `DefectLoCKv2Improved`) and the training script selects it with `--model defect_lock_v2_imp`.
 
 SAACD-Net is a multi-class defect classifier for high-resolution inspection images. It keeps a Swin Transformer V2-Tiny backbone and adds the established CBAM module and three components:
 
 - **LAA (Lightweight Anomaly-Aware Attention)**: computes an anomaly map from feature statistics and amplifies its high-scoring regions with a learnable residual gain.
-- **S-SAA (Simplified Scale-Adaptive Attention)**: fuses parallel dilated branches (d = 1, 2, 4) and a global-context branch with per-image weights.
+- **S-SAA (Simplified Scale-Adaptive Attention)**: fuses parallel dilated branches (d = 1, 2, 4) and a global-context branch with per-image weights; with the default balance weight (0.1) these weights stay close to uniform.
 - **CDL (Contrastive Defect Learning)**: a supervised contrastive objective introduced with a progressive warmup.
 
 ---
@@ -19,7 +19,7 @@ Mean ± standard deviation over three independent runs per model, with identical
 | Dataset | Split | SAACD-Net | Swin V2-T backbone | Runs |
 |---|---|---|---|---|
 | Contact lens (5 defect classes) | held-out test, 3,217 images | **96.22 ± 0.72%** | 94.87 ± 0.91% | 3 |
-| GC10-DET (11 classes) | held-out test, 701 images | **84.35 ± 1.51%** | 80.70 ± 3.07% | 3 |
+| GC10-DET (11 classes) | held-out test, 688 halves | **84.06 ± 1.18%** | 80.67 ± 0.38% | 3 |
 
 The other compared models, the ablation study and the significance tests are reported in the paper.
 
@@ -48,6 +48,7 @@ pip install torch==2.6.0 torchvision==0.21.0 timm==1.0.15 numpy scipy scikit-lea
 | `transfor_class/train_unified.py` | Training entry point (distributed data parallel, multi-GPU) |
 | `transfor_class/eval/comprehensive_evaluation.py` | Evaluation of a saved SAACD-Net checkpoint on a class-folder split |
 | `results/gc10/` | Training history and confusion matrix of the representative GC10-DET run |
+| `tools/prepare_gc10_imgsplit.py`, `tools/check_splits.py` | GC10-DET split at the original-image level, and the check that no image or file occurs in more than one split |
 
 `train_unified.py` imports the model from the `defect_lock_v2_improved.py` file next to it, so run it from `transfor_class/`. The other model and training files in the repository (including `models/`, `defect_lock.py`, `defect_lock_v2.py`, `saad_net_origin.py`, `train_saad_v3.py`, the other `train_*.py` scripts and `run_gc10_benchmark.sh`) are earlier development versions and were **not** used for the reported results.
 
@@ -57,9 +58,9 @@ pip install torch==2.6.0 torchvision==0.21.0 timm==1.0.15 numpy scipy scikit-lea
 
 **Contact lens dataset.** Proprietary images from a contact lens production line; they cannot be redistributed due to industrial confidentiality. The dataset holds 21,443 single-label lens images of 1000×1000 pixels in five defect classes (`position`, `bubble`, `color`, `edge`, `etc`). The split is made first, at the level of lot–position groups (no group contributes images to more than one split), giving 15,010 training, 3,216 validation and 3,217 test images. Each image is then enhanced independently with Bilateral-CLAHE: a bilateral filter (d = 9, σ_color = 75, σ_space = 75) followed by CLAHE (clip limit 2.0, 8×8 tiles) on the lightness channel in CIELAB space.
 
-**GC10-DET.** Public, available at https://github.com/lvxiaoming2019/GC10-DET. Each ~2048×1000 image is split along the vertical centerline into two halves. A half inherits every annotated box that places at least 30% of its area within it and takes the class of its largest annotated defect (objects flagged difficult are excluded); a half with no remaining defect is labeled `good`, giving 11 classes. The 70/15/15 train/validation/test split is stratified and made at the original-image level before bisection (seed 42), giving 3,224 training, 689 validation and 701 test images.
+**GC10-DET.** Public, available at https://github.com/lvxiaoming2019/GC10-DET. Each ~2048×1000 image is split along the vertical centerline into two halves. A half inherits every annotated box that places at least 30% of its area within it and takes the class of its largest annotated defect (objects flagged difficult are excluded); a half with no remaining defect is labeled `good`, giving 11 classes. Byte-identical copies of the images that GC10-DET lists in two class folders are kept once, and the 70/15/15 train/validation/test split is made per original image, stratified on the half labels (seed 42), so that both halves of an image always fall in the same split. This gives 3,222 training, 690 validation and 688 test halves (4,600 in total). `tools/prepare_gc10_imgsplit.py` builds this split, and `tools/check_splits.py gc10` verifies that no image and no file occurs in more than one split.
 
-The lens split and enhancement scripts and the GC10-DET preprocessing script are not part of this repository; they are available from the corresponding author upon reasonable request.
+The lens split and enhancement scripts and the GC10-DET bisection and labeling script are not part of this repository; they are available from the corresponding author upon reasonable request.
 
 Both datasets are read from class folders:
 
@@ -112,6 +113,7 @@ torchrun --nproc_per_node=4 train_unified.py \
 | Full model | `default` |
 | Full model without S-SAA | `cbam_laa_cdl` |
 | Full model without Bilateral-CLAHE | `default`, trained on the unenhanced split |
+| Full model without the S-SAA balance term (λs = 0) | `default` with `--defect_lock_scale_weight 0` |
 
 ### Compared models
 
@@ -138,8 +140,8 @@ The evaluation script rebuilds the full SAACD-Net model.
 ## Notes for reproducing the paper
 
 - Backbone: torchvision Swin Transformer V2-Tiny with ImageNet-1K weights.
-- Every configuration was run three times; the paper reports mean ± standard deviation and two-sided Welch's *t*-tests on test accuracy.
-- Per-class tables and confusion matrices in the paper come from one representative run, the run closest to the three-run test mean: 96.24% on the lens test split and 84.59% on the GC10-DET test split (checkpoint from epoch 172).
+- Every configuration was run three times; the paper reports mean ± standard deviation and two-sided Welch's *t*-tests on test accuracy, with 95% confidence intervals of the differences and Holm-adjusted *p*-values.
+- Per-class tables and confusion matrices in the paper come from one representative run, the run closest to the three-run test mean: 96.24% on the lens test split and 84.59% on the GC10-DET test split (checkpoint from epoch 103).
 
 ---
 
@@ -147,7 +149,7 @@ The evaluation script rebuilds the full SAACD-Net model.
 
 ```bibtex
 @article{joo2026saacdnet,
-  title   = {Multi-Class Defect Classification Using a Swin Transformer with Scale-Adaptive Attention and Contrastive Learning},
+  title   = {Multi-Class Defect Classification Using a Swin Transformer with Anomaly-Aware Attention and Contrastive Learning},
   author  = {Joo, In and Kim, Sung-Hoon and Ryu, Ga-Ae and Yoo, Kwan-Hee},
   year    = {2026},
   note    = {Manuscript under review}
