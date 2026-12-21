@@ -1,9 +1,9 @@
 #!/usr/bin/env python
 # -*- coding: ascii -*-
 """
-prepare_gc10_imgsplit.py - GC10-DET split at the source-image level (revision, R1-2). CPU only.
+prepare_gc10_imgsplit.py - GC10-DET split at the source-image level, as used in the paper. CPU only.
 
-check_splits.py showed that the current GC10-DET split (gc10_cropped/classification) was made per half:
+check_splits.py showed that an earlier GC10-DET split of the labeled halves was made per half:
 1,091 of the 2,300 source images have halves in more than one split, and 14 byte-identical files sit in
 more than one split. This script re-splits the SAME half images (same files, same class labels) so that
 every source image, with all its halves, falls into exactly one split:
@@ -13,11 +13,9 @@ every source image, with all its halves, falls into exactly one split:
     to 70 / 15 / 15 of its halves (greedy start in a seeded random order, then single moves and swaps).
 Output: OUT/{train,val,test}/<class>/<file> (symlinks to the original files), OUT/manifest.csv, OUT/summary.txt
 
-  python prepare_gc10_imgsplit.py --src /home/cgac/jooin/data/gc10_cropped/classification \
-      --out /home/cgac/jooin/data/gc10_cropped/classification_imgsplit --dry_run
-  python prepare_gc10_imgsplit.py --src /home/cgac/jooin/data/gc10_cropped/classification \
-      --out /home/cgac/jooin/data/gc10_cropped/classification_imgsplit
-  python check_splits.py gc10 /home/cgac/jooin/data/gc10_cropped/classification_imgsplit
+  python prepare_gc10_imgsplit.py --src /path/to/gc10_halves --out /path/to/gc10_halves_imgsplit --dry_run
+  python prepare_gc10_imgsplit.py --src /path/to/gc10_halves --out /path/to/gc10_halves_imgsplit
+  python check_splits.py gc10 /path/to/gc10_halves_imgsplit
 """
 import argparse
 import csv
