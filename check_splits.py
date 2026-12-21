@@ -13,7 +13,7 @@ check_splits.py - split checks for the paper (reads files only; no training, wri
 
 usage:
   python check_splits.py gc10 /path/to/gc10_halves_root
-  python check_splits.py dup  /cgac/lens_data/split
+  python check_splits.py dup  /path/to/lens_split
 """
 import hashlib
 import os
